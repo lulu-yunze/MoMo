@@ -1,0 +1,29 @@
+# Python dependencies of MoMo, pinned to the versions used for the paper (Python 3.10).
+# PyTorch 2.6.0 built for CUDA 12.4 comes from the PyTorch index; gsplat is installed afterwards (see README, it needs torch
+# at build time).
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.6.0
+torchvision==0.21.0
+numpy==2.2.2
+scipy==1.15.1
+scikit-learn==1.5.2
+opencv-python-headless==4.11.0.86
+imageio==2.37.2
+imageio-ffmpeg==0.6.0
+matplotlib==3.10.0
+pillow==11.1.0
+pyyaml==6.0.2
+tqdm==4.67.1
+loguru==0.7.3
+tyro==1.0.0
+roma==1.5.4
+pytorch-msssim==1.0.0
+torchmetrics==1.8.2
+tensorboard==2.20.0
+protobuf==5.29.5
+viser==1.0.16
+nerfview==0.0.3
+splines==0.3.2
+jaxtyping==0.3.4
+typing-extensions==4.15.0
+ninja==1.11.1.1
