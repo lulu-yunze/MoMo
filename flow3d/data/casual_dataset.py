@@ -28,22 +28,14 @@ from flow3d.transforms import rt_to_mat4
 
 @dataclass
 class CustomDataConfig:
-    """A video preprocessed with Shape of Motion's pipeline (preproc/process_custom.py of github.com/vye16/shape-of-motion).
-    Every input is read from <data_dir>/<kind>/<res>/<seq_name> (an empty `res` is skipped), e.g. the frames from
-    <data_dir>/images/<seq_name>, the cameras from <data_dir>/droid_recon/<seq_name>.npy."""
 
     data_dir: str
-    """Root folder of the preprocessed data."""
     seq_name: str
-    """Name of the sequence (its sub-folder in every kind of input)."""
     start: int = 0
     end: int = -1
     res: str = ""
-    """Resolution sub-folder between the kind of input and the sequence (DAVIS: 480p)."""
     image_type: str = "images"
-    """Folder of the frames."""
     mask_type: str = "masks"
-    """Folder of the foreground masks."""
     depth_type: Literal[
         "aligned_depth_anything",
         "aligned_depth_anything_v2",
@@ -62,8 +54,6 @@ class CustomDataConfig:
 
 @dataclass
 class DavisDataConfig(CustomDataConfig):
-    """A DAVIS sequence preprocessed with Shape of Motion's pipeline, with DAVIS's ground-truth masks: data_dir is the
-    DAVIS root (frames in JPEGImages/480p/<seq_name>, masks in Annotations/480p/<seq_name>)."""
 
     res: str = "480p"
     image_type: str = "JPEGImages"

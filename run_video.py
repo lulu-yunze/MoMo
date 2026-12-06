@@ -1,5 +1,4 @@
-"""Render a video of a trained run along a novel camera trajectory, from the checkpoint alone (the training cameras are
-stored in it). Writes <work_dir>/videos/<trajectory>_<time>[_bases].mp4.
+"""Render a video of a trained run along a novel camera trajectory. Writes <work_dir>/videos/<trajectory>_<time>[_bases].mp4.
 
     python run_video.py --work-dir <OUTPUT_DIR> trajectory:arc time:replay
     python run_video.py --work-dir <OUTPUT_DIR> --color-by-bases trajectory:fixed --trajectory.ref-t 0 time:replay

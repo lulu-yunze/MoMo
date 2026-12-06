@@ -1,8 +1,4 @@
-"""Weight of each basis (Fig. 4 of the paper): the motion coefficient of every basis averaged over the foreground Gaussians,
-sorted in decreasing order per run, then averaged over runs (a rank averages only the runs with at least that many bases).
-
-    python scripts/plot_basis_weights.py --runs <MoMo runs> --compare <SoM-10 runs> --out basis_weights.png
-"""
+"""Plot the weight per basis (Figure 4 of paper)"""
 import argparse
 import sys
 from pathlib import Path

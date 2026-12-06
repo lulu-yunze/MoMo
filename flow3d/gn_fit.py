@@ -1,10 +1,4 @@
-"""Gauss-Newton fits for MoMo's refits (ablation of Table 3, --momo.refit-opt gn): minimise run_initial_optim's objective (SoM's
-track objective, flow3d/init_utils.py) with damped Gauss-Newton steps (Levenberg-Marquardt) instead of Adam. The L1 and unsquared-norm terms become least squares at the current iterate by IRLS weights
-(c|r| -> c r^2 / 2|r_k|, the majoriser that touches at r_k), the squared ray term is least squares already, and the concave sparsity
-term enters only the gradient. Step: (J^T W J + mu D) d = -g, g = exact gradient, D = per-group mean diagonal of J^T W J (Hutchinson);
-mu shrinks after a step that lowers the loss and grows after one that does not (the step is then re-solved).
-Solvers: direct = J^T W J materialised by n Jacobian-vector products and solved by torch.linalg.solve (dense n x n: small problems
-only, GN["max_direct"]); cg = matrix-free preconditioned conjugate gradients on J^T (W (J v)) (torch.func.jvp + vjp)."""
+"""Script for Gauss-Newton fitting ablation instead of using Adam"""
 import time
 
 import torch
@@ -16,7 +10,7 @@ from flow3d.transforms import cont_6d_to_rmat
 GN = dict(iters=20, cg_iters=50, damping=1e-3, max_direct=30000, chunk=64)  # run_training sets iters / cg_iters (--momo.gn-*)
 
 
-def _q95(e):  # loss_utils.masked_l1_loss's trimming threshold (torch.quantile, sorted interpolation above 16M elements)
+def _q95(e): 
     e = e.reshape(-1)
     if e.numel() < 16_000_000:
         return torch.quantile(e, 0.95)
@@ -25,8 +19,6 @@ def _q95(e):  # loss_utils.masked_l1_loss's trimming threshold (torch.quantile, 
 
 
 def terms(p, d, lam, Q=None):
-    """p: rots (K,T,6), transls (K,T,3), motion_coefs (G,K), means (G,3); d: data (gn_fit). Returns the loss terms
-    [(residual, coefficient, kind)] (l1: sum c|r|, norm: sum c||r|| over the last dim, sq: sum c r^2), the sparsity loss and Q."""
     w = d["act"](p["motion_coefs"])
     pos = torch.einsum("gtij,gj->gti", cont_6d_to_rmat(torch.einsum("gk,ktd->gtd", w, p["rots"])), p["means"]) \
         + torch.einsum("gk,ktd->gtd", w, p["transls"])  # (G, T, 3) = MotionBases.compute_transforms applied to the means
@@ -54,13 +46,13 @@ def _value(r, c, kind):
     return (c * (r.abs() if kind == "l1" else r.norm(dim=-1) if kind == "norm" else r ** 2)).sum()
 
 
-def objective(p, d, lam, Q=None):  # run_initial_optim's loss (up to its 1e-8 guards) and its terms, as in its history rows
+def objective(p, d, lam, Q=None):  
     ts, sparse, Q = terms(p, d, lam, Q)
     v = [_value(*t) for t in ts]
     return sum(v) + sparse, [v[0], v[1], sparse, v[2] + v[3], v[4], v[5] + v[6]], Q
 
 
-def _irls(r, c, kind):  # weights W of the quadratic model 1/2 W r^2 (same value gradient at r)
+def _irls(r, c, kind): 
     if kind == "sq":
         return 2 * c * torch.ones_like(r)
     a = r.abs() if kind == "l1" else r.norm(dim=-1, keepdim=True)
@@ -83,7 +75,7 @@ def _pcg(Av, b, M, iters, tol=1e-3):
     return x
 
 
-def setup(fg, bases, tracks_3d, Ks, w2cs, gt_2d):  # (data dict of terms(), current parameters); gt_2d = run_initial_optim's
+def setup(fg, bases, tracks_3d, Ks, w2cs, gt_2d):  
     om, T = (tracks_3d.visibles.float() * tracks_3d.confidences)[..., None], bases.num_frames
     d = dict(act=fg.motion_coef_activation, xyz=tracks_3d.xyz, c3=om / (3 * om.sum() + 1e-8), gt_2d=gt_2d, Ks=Ks, w2cs=w2cs, f=Ks[0, 0, 0],
              m2=tracks_3d.invisibles.float() * tracks_3d.confidences, tc=torch.clamp(torch.arange(T, device=Ks.device), 1, T - 2),
@@ -114,8 +106,8 @@ def gn_fit(fg, bases, tracks_3d, Ks, w2cs, gt_2d, num_iters, w_smooth, solver="c
         res = lambda y: torch.cat([(s * r).reshape(-1) for s, (r, _, _) in zip(Ws, terms(unflat(y), d, lam, Q)[0])])
         _, vjp = torch.func.vjp(res, x)
         ggn = lambda v: vjp(torch.func.jvp(res, (x,), (v,))[1])[0]
-        D = torch.zeros(n, device=x.device)  # per-group mean diagonal of J^T W J, 2 Rademacher probes per group (no torch.no_grad:
-        # nothing here requires grad, and the torch.func transforms must not run under an outer mode)
+        D = torch.zeros(n, device=x.device)  
+        
         for k in range(len(sizes)):
             for _ in range(2):
                 z = (torch.randint(0, 2, (n,), device=x.device) * 2.0 - 1) * (grp == k)

@@ -1,6 +1,4 @@
-"""Render the 3D trajectories of the foreground Gaussians over the reconstructed video, from the checkpoint alone.
-Tracks start on a pixel grid of the foreground at the reference frame and are drawn with a trailing window; colour them by
-the blend of their motion bases with --color-by-bases. Writes <work_dir>/videos/tracks[_bases].mp4.
+"""Render 3D tracks. Use --color-by-bases to colour the tracks by their dominant motion basis. Writes <work_dir>/videos/tracks[_bases].mp4.
 
     python render_tracks.py --work-dir <OUTPUT_DIR> [--color-by-bases] [--novel-view-deg 0]
 """

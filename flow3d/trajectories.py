@@ -5,6 +5,8 @@ import torch.nn.functional as F
 
 from .transforms import rt_to_mat4
 
+"""Helper functions to render novel-view videos after training to generate camera trajectories"""
+
 
 def get_avg_w2c(w2cs: torch.Tensor):
     c2ws = torch.linalg.inv(w2cs)

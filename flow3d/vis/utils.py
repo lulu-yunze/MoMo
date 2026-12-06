@@ -16,8 +16,6 @@ from viser import ViserServer
 
 
 def basis_palette(n: int, arc: float = 2 * np.pi, shift: float = 0.0) -> np.ndarray:
-    """n colours at evenly spaced hues on the OKLab circle of lightness 0.7501 and chroma 0.1276 (the largest such circle
-    inside sRGB): equal perceived lightness and saturation, maximally different hues. (n, 3) sRGB in [0, 1]."""
     th = np.linspace(shift, arc + shift, n + 1)[:-1]
     lab = np.stack([np.full(n, 0.75010101010101016), 0.12755316371916220 * np.cos(th), 0.12755316371916220 * np.sin(th)], 1)
     lms = (lab @ np.array([[1, 1, 1], [0.3963377774, -0.1055613458, -0.0894841775], [0.2158037573, -0.0638541728, -1.2914855480]])) ** 3
@@ -27,17 +25,12 @@ def basis_palette(n: int, arc: float = 2 * np.pi, shift: float = 0.0) -> np.ndar
 
 
 def motion_coef_colors(model, palette: np.ndarray) -> torch.Tensor:
-    """(G_fg, 3) colour of every foreground Gaussian: the blend of its bases' palette colours by its motion coefficients."""
     W = model.fg.get_coefs()
     return (W @ torch.from_numpy(palette[: W.shape[1]]).float().to(W.device)).clamp(0, 1)
 
 
 def match_basis_colors(Wa, Xa, Wb, Xb):
-    """Colour index per basis so that matching bases of two models of one scene (e.g. SoM-10 and MoMo) share a colour.
-    W: (G, K) blend weights, X: (G, F, 3) foreground positions at the same F frames. Each basis' weight field is sampled
-    on model b's Gaussians (model a's through the nearest a-Gaussian in the same frame); the bases are paired by Hungarian
-    matching on the Pearson correlation of the fields. The model with more bases keeps its order (colours 0 .. max(Ka, Kb)
-    - 1) and each basis of the other gets its match's colour. Returns (colour index per basis of a, of b, correlation)."""
+    """Hungarian matching to match the basis palette of two runs for easier visual comparison."""
     from scipy.optimize import linear_sum_assignment
     from scipy.spatial import cKDTree
     A = np.concatenate([Wa[cKDTree(Xa[:, f]).query(Xb[:, f])[1]] for f in range(Xb.shape[1])])  # (F * Gb, Ka)
@@ -140,8 +133,8 @@ def draw_tracks_2d(
     track_point_size: int = 2,
     track_line_width: int = 1,
     cmap_name: str = "gist_rainbow",
-    colors=None,  # (P, 3) RGB 0-255 per track instead of the rainbow (scripts/plot_split_stages.py)
-    fade: bool = True,  # False: trails opaque in the track's own colour (no blending into the frame, which lowers their saturation)
+    colors=None, 
+    fade: bool = True,  
 ):
     cmap = colormaps.get_cmap(cmap_name)
     col = lambda j: tuple(float(x) for x in colors[j]) if colors is not None else tuple(np.array(cmap(j / max(1, float(num_tracks - 1)))[:3]) * 255)

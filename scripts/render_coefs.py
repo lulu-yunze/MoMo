@@ -1,8 +1,4 @@
-"""Render the motion coefficients of trained runs (Fig. 3 of the paper): every foreground Gaussian takes the blend of its
-bases' colours, from the training cameras. Writes <run>/coefs/coefs.mp4 (render | coefficients) or, with --frame,
-<run>/coefs/coefs_<frame>.png (or under --out_root). With --match the runs are pairs (A B A B ...), e.g. SoM-10 and MoMo on the same scene, and
-the bases of each pair are matched by Hungarian matching of their coefficient fields, so matching bases share a colour.
-
+"""Render the motion coefficients, AFTER SOM photometric training.
     python scripts/render_coefs.py --runs outputs/spin_som10 outputs/spin_momo --match --frame 100 --bg 1.0
 """
 import argparse

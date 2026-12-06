@@ -1,6 +1,4 @@
-"""Interactive viewer (viser) of a trained run: scrub through time, move the camera, colour the Gaussians by their motion
-bases ("Color by motion bases"), and record camera paths.
-
+"""Interactive viewer (viser).
     python run_rendering.py --work-dir <OUTPUT_DIR> [--port 8890]
 """
 import os

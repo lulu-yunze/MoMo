@@ -1,8 +1,4 @@
-"""Visualize MoMo's growth of the motion bases (Fig. 1 of the paper) from a run trained (or initialized, --init-only) with
---momo.dump-stages. For every stage K = 1 .. B the tracked points visible at a frame are drawn at their 3D track position,
-each coloured by the blend of its motion coefficients over the basis colours; the points of the basis added at stage K are
-drawn larger. Writes <work_dir>/init_split/stages/K<k>_t<t>.png, strip_t<t>.png (all stages side by side) and
-split_curve.png (track error and per-basis error against K). CPU only.
+"""Visualize motion bases growth.
 
     python scripts/plot_split_stages.py --work_dir <OUTPUT_DIR> [--frame 40 80]
 """

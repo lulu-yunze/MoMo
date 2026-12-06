@@ -70,7 +70,8 @@ class TrainConfig:
     seed: int = 42
     """Random seed."""
     init_only: bool = False
-    """Stop after the initialization of the motion bases (MoMo writes the chosen number of bases to chosen_N.txt)."""
+    """Stop after the initialization of the motion bases, saved to <work_dir>/checkpoints/last.ckpt (MoMo also writes the
+    chosen number of bases to chosen_N.txt). The same command without --init-only then trains from it."""
     port: int | None = None
     """Port of an interactive viewer during training (none by default)."""
     batch_size: int = 8
@@ -88,7 +89,7 @@ def main(cfg: TrainConfig):
     GN.update(iters=cfg.momo.gn_iters, cg_iters=cfg.momo.gn_cg_iters)
     os.makedirs(cfg.work_dir, exist_ok=True)
     backup_code(cfg.work_dir)
-    with open(f"{cfg.work_dir}/command.txt", "w") as f:
+    with open(f"{cfg.work_dir}/command.txt", "a") as f:
         f.write(" ".join(sys.argv) + "\n")
     with open(f"{cfg.work_dir}/cfg.yaml", "w") as f:
         yaml.dump(asdict(cfg), f, default_flow_style=False)
@@ -209,15 +210,14 @@ def initialize_and_checkpoint_model(
         np.savez(f"{dump_dir}/meta.npz", Ks=Ks.cpu().numpy(), w2cs=w2cs.cpu().numpy(), cano_t=cano_t, wh=np.array(train_dataset.get_img_wh()),
                  frame_names=np.array(train_dataset.frame_names), N=motion_bases.num_bases,
                  frame_dir=getattr(train_dataset, "img_dir", None) or f"{train_dataset.data_dir}/rgb/{train_dataset.factor}x")
-    if cfg.init_only:
-        guru.info("--init-only: done")
-        sys.exit(0)
-
     model = SceneModel(Ks, w2cs, fg_params, motion_bases, bg_params, cano_t=cano_t, img_wh=train_dataset.get_img_wh())
     guru.info(f"Saving initialization to {ckpt_path}")
     os.makedirs(os.path.dirname(ckpt_path), exist_ok=True)
     torch.save({"model": model.state_dict(), "epoch": 0, "global_step": 0}, ckpt_path + ".tmp")
     os.replace(ckpt_path + ".tmp", ckpt_path)
+    if cfg.init_only:
+        guru.info("--init-only: done")
+        sys.exit(0)
 
 
 def backup_code(work_dir):

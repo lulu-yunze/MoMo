@@ -1,12 +1,5 @@
-"""MoMo: incremental motion modelling (Sec. 3.2 of the paper).
-
-The motion bases are grown one at a time on the 3D tracks before photometric training. The first basis is fit to all
-tracks. Each later basis is split from an existing one: for the `num_candidates` bases with the largest basis error
-S^(b) (Eq. 5), the poorly fit half of the basis' members is divided by its residual pattern (PCA + 2-means) and the
-higher-error group (the movers) gets a new basis, initialized as the parent composed with the weighted Procrustes
-correction of the movers' residual. The candidate whose movers' error drops most is kept, its members share the
-parent's motion coefficient with the new basis by a logistic step, and all bases and coefficients are refit. Growth
-stops when the relative drop of the scene's track error E_K (Eq. 7) falls under tau.
+"""
+MoMo incremental initialization method on tracks.
 """
 import os
 
@@ -24,7 +17,6 @@ from flow3d.transforms import cont_6d_to_rmat, rmat_to_cont_6d, solve_procrustes
 
 
 def blend_positions(bases, coefs, means, chunk=8192):
-    """(G, T, 3) positions of `means` under the blended bases (MotionBases.compute_transforms), chunked."""
     ts = torch.arange(bases.num_frames, device=means.device)
     return torch.cat([
         torch.einsum("gtij,gj->gti", bases.compute_transforms(ts, coefs[i:i + chunk]),
@@ -33,8 +25,7 @@ def blend_positions(bases, coefs, means, chunk=8192):
 
 
 def track_residual(bases, coefs, means, tracks, center=True):
-    """Residual r_g(t) = mu_g(t) - p_g(t) of every Gaussian g against its track g, optionally with the reliability-weighted
-    temporal mean removed (Eq. 3). Returns (r (G, T, 3), w (G, T) = visibility * confidence, gt (G, T, 3) = pred - r)."""
+    """Compute track residual r_g(t) = mu_g(t) - p_g(t)"""
     pred = blend_positions(bases, coefs, means)
     w = tracks.visibles.float() * tracks.confidences
     r = pred - tracks.xyz
@@ -44,14 +35,13 @@ def track_residual(bases, coefs, means, tracks, center=True):
 
 
 def track_error(r, w, mean=False, total=False):
-    """Track error eps_g = sum_t w |r_t|^2 (Eq. 4); `mean` divides by the track's total reliability, `total` sums over tracks."""
+    """Compute track error eps_g = sum_t w |r_t|^2 (Eq. 4)"""
     d = w * r.square().sum(-1)
     return d.sum() if total else d.sum(1) / (w.sum(1).clamp_min(1e-8) if mean else 1)
 
 
 def basis_scores(weights, r, w):
-    """Basis error S^(b) = sum_g w_g^(b) eps_g (Eq. 5), the RMS residual over the Gaussians each basis dominates, and the
-    dominant basis of every Gaussian."""
+    """Compute basis error S^(b) = sum_g w_g^(b) eps_g."""
     e = track_error(r, w)
     dom = weights.argmax(1)
     rms = torch.zeros(weights.shape[1], device=r.device)
@@ -63,9 +53,7 @@ def basis_scores(weights, r, w):
 
 
 def partition(r, w, pca_dim=8, iters=10):
-    """Divide tracks into two groups by the pattern of their residual: reliability-weighted residuals scaled to unit length,
-    projected on their `pca_dim` principal directions (0 = no projection), 2-means seeded by the sign of the first one.
-    Returns the bool mask of the movers, the group with the larger mean error (all True if the clustering degenerates)."""
+    """Apply PCA and 2-means on tracks to find movers to fit a new basis."""
     X = (r * w[..., None]).flatten(1)
     X = X / X.norm(dim=1, keepdim=True).clamp_min(1e-8)
     X = X - X.mean(0)
@@ -82,7 +70,6 @@ def partition(r, w, pca_dim=8, iters=10):
 
 
 def _interp(x, xp, fp):
-    """np.interp in torch: piecewise linear on the sorted sample points xp, constant beyond the ends."""
     if len(xp) == 1:
         return fp[0].expand(len(x)).clone()
     i = torch.searchsorted(xp, x).clamp(1, len(xp) - 1)
@@ -92,8 +79,6 @@ def _interp(x, xp, fp):
 
 
 def rigid_correction(pred, gt, w, min_weight=5.0):
-    """Per-frame rigid transform (R_t, t_t) with gt_t ~= R_t pred_t + t_t over a group of trajectories (weighted Procrustes);
-    frames with less than `min_weight` visible weight are interpolated (rotation vector / translation)."""
     T = pred.shape[1]
     R = torch.eye(3, device=pred.device).repeat(T, 1, 1)
     t = torch.zeros(T, 3, device=pred.device)
@@ -108,21 +93,15 @@ def rigid_correction(pred, gt, w, min_weight=5.0):
 
 
 def informed_clone(rots_k, transls_k, dR, dt):
-    """Compose the parent basis ((T, 6), (T, 3)) with a correction: R' = dR R, t' = dR t + dt."""
     return rmat_to_cont_6d(dR @ cont_6d_to_rmat(rots_k)), torch.einsum("tij,tj->ti", dR, transls_k) + dt
 
 
 def pure_positions(rots, transls, means):
-    """(n, T, 3) trajectories of `means` under one basis alone ((T, 6), (T, 3))."""
     return torch.einsum("tij,gj->gti", cont_6d_to_rmat(rots), means) + transls[None]
 
 
 def split_logits(logits, k, group, margin, soft=None, share_margin=None):
-    """In place on the motion-coefficient logits (G, K); returns the logit column (G, 1) of the new basis. Members of `group`
-    move their k-th logit onto the new column, everyone else gets an inert entry there (parent logit - `margin`), so the
-    blend is unchanged while the new basis equals its parent. `soft` = (member indices, s): logistic sharing instead of
-    the move -- new:parent weight ratio e^s, the pair keeps the parent's weight. `share_margin` m: members of `group` keep
-    their logits and the new column takes e^m / (1 + e^m) of their whole blend (88 % at m = 2; ablation)."""
+    """Calculate new logits for Gaussians belonging to the new split basis k+1, based on how well the new basis explains their motion"""
     col = logits[:, k:k + 1].clone()
     inert = col - margin
     g = group[:, None]
@@ -139,15 +118,6 @@ def split_logits(logits, k, group, margin, soft=None, share_margin=None):
 
 
 def plan_split(bases, weights, means, r, w, gt, pca_dim=8, min_group=50, min_frac=0.02, clip_q=0.9, n_cand=3, soft_tau=0.5):
-    """Plan the next split. `weights` (G, K) blend weights, `means` (G, 3), `r` / `w` / `gt` (G, T, *) the centred residual,
-    reliability and target trajectories. Track errors are clipped at their `clip_q` quantile before the basis errors, so a
-    few bad tracks cannot decide which basis looks worst. Each of the `n_cand` bases with the largest basis error is
-    planned: its poorly fit members (error at least the median) are partitioned, the movers get a Procrustes-informed
-    clone, and the candidate with the largest drop of the movers' error (Eq. 6) wins. A group needs at least
-    max(min_group, min_frac * G) movers and stayers. The members' logistic sharing uses s = (error under the parent alone -
-    error under the clone alone) / (soft_tau * median |difference|).
-    Returns None or a dict: k, mover / members (indices), new_rots (1, T, 6), new_transls (1, T, 3), soft, rms, e_before,
-    e_after, n_members."""
     _, rms, dom = basis_scores(weights, r, w)
     e_tot = track_error(r, w)
     S = weights.T @ e_tot.clamp(max=torch.quantile(e_tot, clip_q))
@@ -179,8 +149,7 @@ def plan_split(bases, weights, means, r, w, gt, pca_dim=8, min_group=50, min_fra
 
 
 def dump_stage(path, bases, coefs, means, tracks, sub_idx):
-    """Save one growth stage for scripts/plot_split_stages.py: predicted 3D trajectories of a fixed track subset `sub_idx`,
-    their targets, visibility and blend weights, the dominant basis of every track and the per-basis RMS residual."""
+    """Save tracks for visualizations"""
     with torch.no_grad():
         r, w, _ = track_residual(bases, coefs, means, tracks, center=False)
         _, rms, dom = basis_scores(coefs, r, w)
@@ -202,17 +171,15 @@ def init_motion_params_momo(
     margin: float = 8.0,
     min_group: int = 50,
 ) -> tuple[MotionBases, GaussianParams, TrackObservations]:
-    """Grow the motion bases on the 3D tracks. Returns the bases, the foreground Gaussians (one per filtered track, with
-    their motion coefficients) and the filtered tracks, all on the device of Ks. The final 1000-iteration polish is run by
-    the caller."""
+    """Entry point for running MoMo's initialization."""
     device = Ks.device
     T = tracks_3d.xyz.shape[1]
     refit_opt = "gn_cg" if cfg.refit_opt == "gn" else "adam"
-    # Same outlier filter as SoM's initialization: drop far-away and never-visible tracks.
+
     means_cano = tracks_3d.xyz[:, cano_t]
     dists = torch.norm(means_cano - means_cano.median(dim=0).values, dim=-1)
     tracks_3d = tracks_3d.filter_valid((dists < torch.quantile(dists, 0.95)) & tracks_3d.visibles.any(dim=1))
-    # The first basis starts at the identity with a small random perturbation.
+
     bases = MotionBases(IDENTITY_6D.view(1, 1, 6).repeat(1, T, 1) + 1e-3 * torch.randn(1, T, 6), 1e-4 * torch.randn(1, T, 3))
     fg = init_fg_from_tracks_3d(cano_t, tracks_3d, torch.zeros(tracks_3d.xyz.shape[0], 1))
     fg, bases, tracks_3d = fg.to(device), bases.to(device), tracks_3d.to(device)
@@ -221,6 +188,8 @@ def init_motion_params_momo(
         sub_idx = torch.randperm(fg.num_gaussians, generator=torch.Generator().manual_seed(0))[:2000].sort().values.to(device)
     first, prev = True, None
     while bases.num_bases < cfg.max_bases:
+
+        #Run initialial optim: helper for Adam fitting iterations with L1 tracks (+ auxiliary) losses)
         e2 = run_initial_optim(fg, bases, tracks_3d, Ks, w2cs, num_iters=cfg.refit_iters, opt=refit_opt)
         if cfg.tau > 0 and not first and 1 - e2 / prev < cfg.tau:
             guru.info(f"[momo] stopping at K={bases.num_bases}: 1 - E_K / E_(K-1) = {1 - e2 / prev:.4f} < tau = {cfg.tau}")
